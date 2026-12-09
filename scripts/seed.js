@@ -12,6 +12,7 @@ export async function seed(pool, password) {
       ['Demo Secretariat', 'secretariat@ststefanus.test', 'SECRETARIAT'],
       ['Demo Member', 'member@ststefanus.test', 'MEMBER']
     ]) await client.query('INSERT INTO users(name,email,password_hash,role,organization_id) VALUES($1,$2,$3,$4,$5) ON CONFLICT(email) DO NOTHING', [name,email,hash,role,org.id]);
+    await client.query("INSERT INTO user_login_identifiers(login_key,user_id) SELECT 'email:' || email,id FROM users ON CONFLICT(login_key) DO NOTHING");
     await client.query("INSERT INTO rooms(name,capacity,location,facilities) VALUES ('Aula St Stefanus',200,'Main building','Chairs, projector, sound system'),('Meeting Room',20,'First floor','Table, whiteboard') ON CONFLICT(name) DO NOTHING");
   });
 }

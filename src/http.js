@@ -19,21 +19,22 @@ export function createHttpApp() {
     res.status(429).json({ error: 'Too many requests, please try again later', statusCode: 429 });
   app.use(rateLimit({ windowMs: 60_000, limit: 200, handler: limitHandler }));
   app.use('/auth/login', rateLimit({ windowMs: 60_000, limit: 10, handler: limitHandler }));
+  app.use('/auth/register', rateLimit({ windowMs: 60_000, limit: 20, handler: limitHandler }));
   app.use(express.json({ limit: '64kb' }));
 
   const ajv = addFormats(new Ajv({ coerceTypes: true, useDefaults: true, allErrors: true }));
   const spec = {
     openapi: '3.0.3',
     info: {
-      title: 'St Stefanus Login API',
+      title: 'St Stefanus Account & User API',
       version: '1.0.0',
       description:
-        'Presentasi tahap login. POST /auth/login menghasilkan JWT yang berlaku satu jam. Salin accessToken ke Authorize, lalu coba GET /auth/me. Database lengkap dipertahankan untuk presentasi desain; endpoint fitur lainnya belum ditampilkan.',
+        'Registrasi MEMBER memakai nama, email, nomor telepon, nomor Biduk, dan password. Login memakai identifier (email / telepon / Biduk) dan password, menghasilkan JWT satu jam. Format login lama dengan email masih didukung. Nomor telepon lokal Indonesia dinormalisasi ke +62. Nomor Biduk dicatat sesuai input dan dicocokkan tanpa membedakan huruf besar/kecil. ADMIN dapat mengelola user. Salin accessToken ke Authorize untuk endpoint terproteksi.',
     },
     components: {
       securitySchemes: { bearerAuth: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' } },
     },
-    tags: ['Health', 'Auth'].map((name) => ({ name })),
+    tags: ['Health', 'Auth', 'Users', 'Organizations'].map((name) => ({ name })),
     paths: {},
   };
   const errorSchema = {
@@ -43,7 +44,7 @@ export function createHttpApp() {
 
   // Register an Express endpoint and document it from the same configuration.
   // Controllers may return data (sent as JSON) or use res.status(...).send(...).
-  function route({ method, path: url, tag, summary, guard, schema = {}, handler }) {
+  function route({ method, path: url, tag, summary, guard, schema = {}, requestExample, handler }) {
     const validators = Object.fromEntries(
       Object.entries(schema).map(([key, value]) => [key, ajv.compile(value)]),
     );
@@ -61,7 +62,7 @@ export function createHttpApp() {
         });
       }
     }
-    const successCode = 200;
+    const successCode = method === 'POST' && ['/users', '/auth/register'].includes(url) ? 201 : 200;
     const path = url.replace(/:([a-zA-Z]+)/g, '{$1}');
     spec.paths[path] ??= {};
     spec.paths[path][method.toLowerCase()] = {
@@ -70,11 +71,11 @@ export function createHttpApp() {
       ...(guard && { security: [{ bearerAuth: [] }] }),
       ...(parameters.length && { parameters }),
       ...(schema.body && {
-        requestBody: { required: true, content: { 'application/json': { schema: schema.body } } },
+        requestBody: { required: true, content: { 'application/json': { schema: schema.body, ...(requestExample && { example: requestExample }) } } },
       }),
       responses: {
         [successCode]: {
-          description: 'Success',
+          description: successCode === 201 ? 'Created' : 'Success',
           content: { 'application/json': { schema: responseSchema(method, url) } },
         },
         ...Object.fromEntries(

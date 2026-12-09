@@ -1,6 +1,6 @@
 # Desain database St Stefanus
 
-Schema penuh tetap sama dengan project awal. Sumber yang dieksekusi adalah `migrations/001_initial.sql`; dokumen ini hanya panduan presentasi, bukan migration tambahan.
+Schema dasar berada di `migrations/001_initial.sql`. Fitur registrasi menambahkan `migrations/002_registration_identifiers.sql` untuk nomor telepon, nomor Biduk, dan identitas login. Dokumen ini menjelaskan migration yang dieksekusi aplikasi.
 
 ```mermaid
 erDiagram
@@ -10,6 +10,7 @@ erDiagram
     users ||--o{ bookings : requester_id
     users o|--o{ bookings : "decided_by (nullable)"
     users o|--o{ audit_logs : "actor_id (nullable)"
+    users ||--o{ user_login_identifiers : user_id
     organizations {
         uuid id PK
         text name UK
@@ -19,11 +20,17 @@ erDiagram
         uuid id PK
         text name
         text email UK
+        text phone_number UK
+        text biduk_number UK
         text password_hash
         text role
         uuid organization_id FK
         boolean active
         timestamptz created_at
+    }
+    user_login_identifiers {
+        text login_key PK
+        uuid user_id FK
     }
     rooms {
         uuid id PK
@@ -63,13 +70,16 @@ erDiagram
 
 ## Yang dipakai pada tahap login
 
-- `users.email`: unik dan lowercase; dipakai untuk menemukan akun aktif.
+- `users.email`: unik dan lowercase.
+- `users.phone_number`: nomor telepon yang dinormalisasi, unik, nullable untuk akun lama.
+- `users.biduk_number`: nomor Biduk sebagai string, unik, nullable untuk akun lama.
+- `user_login_identifiers`: memetakan identitas login yang dinormalisasi ke satu user. Primary key `login_key` mencegah identitas yang sama dipakai akun berbeda, termasuk lintas field telepon/Biduk. Akun lama diisi identitas email oleh migration 002.
 - `users.password_hash`: salt dan hash scrypt; password asli tidak disimpan.
 - `users.active`: user nonaktif tidak bisa login; token yang sudah terbit juga ditolak saat mengecek profil.
 - `users.role`: ADMIN, SECRETARIAT, atau MEMBER. Role tersimpan untuk tahap otorisasi berikutnya.
 - `users.organization_id`: relasi opsional ke organisasi. Data organisasi tetap tersedia untuk pengembangan berikutnya.
 
-Saat login, query mencari email dengan `active = true`. Verifikasi hash dilakukan di Node.js. JWT berisi identitas `sub`, waktu terbit/kedaluwarsa, issuer dan audience; role dan status aktif dibaca lagi dari database pada request terproteksi. Response profil tidak menyertakan password hash.
+Saat login, query mencari identitas email/telepon/Biduk yang dinormalisasi dan user dengan `active = true`. Verifikasi hash dilakukan di Node.js. JWT berisi identitas `sub`, waktu terbit/kedaluwarsa, issuer dan audience; role dan status aktif dibaca lagi dari database pada request terproteksi. Response profil tidak menyertakan password hash. Registrasi publik selalu membuat MEMBER aktif. Akun, identitas login, dan audit disimpan dalam satu transaksi agar konflik identitas tidak meninggalkan akun parsial.
 
 ## Desain untuk tahap berikutnya
 

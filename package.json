@@ -13,7 +13,7 @@
     "db:migrate": "node --env-file-if-exists=.env scripts/migrate.js",
     "db:seed": "node --env-file-if-exists=.env scripts/seed.js",
     "test": "node --test test/unit.test.js",
-    "test:integration": "node --env-file-if-exists=.env --test --test-concurrency=1 test/integration.test.js",
+    "test:integration": "node --env-file-if-exists=.env --test --test-concurrency=1 test/integration.test.js test/registration.test.js",
     "test:all": "pnpm test && pnpm test:integration",
     "format": "prettier --write src"
   },

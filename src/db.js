@@ -17,3 +17,10 @@ export async function transaction(pool, work) {
     client.release();
   }
 }
+
+export async function audit(client, actor, action, type, id, details = {}) {
+  await client.query(
+    'INSERT INTO audit_logs(actor_id,action,entity_type,entity_id,details) VALUES($1,$2,$3,$4,$5)',
+    [actor, action, type, id, details],
+  );
+}
