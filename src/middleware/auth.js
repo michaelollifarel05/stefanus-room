@@ -1,7 +1,8 @@
 import jwt from 'jsonwebtoken';
 import { fail } from '../domain.js';
 
-export const USER_COLUMNS = 'id,name,email,role,organization_id,active,created_at';
+export const USER_COLUMNS =
+  'id,name,email,phone_number,biduk_number,role,organization_id,active,created_at';
 
 export function createAuthGuards(pool, secret) {
   const requireAuth = async (req) => {
@@ -29,5 +30,10 @@ export function createAuthGuards(pool, secret) {
     if (!user) fail(401, 'User is inactive or does not exist');
     req.user = user;
   };
-  return { requireAuth };
+  const requireAdmin = async (req) => {
+    await requireAuth(req);
+    if (req.user.role !== 'ADMIN') fail(403, 'Administrator access required');
+  };
+
+  return { requireAuth, requireAdmin };
 }

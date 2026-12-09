@@ -4,6 +4,8 @@ import { createHttpApp } from './http.js';
 import { createAuthGuards } from './middleware/auth.js';
 import { registerHealthRoutes } from './routes/health.js';
 import { registerAuthRoutes } from './routes/auth.js';
+import { registerUserRoutes } from './routes/users.js';
+import { registerOrganizationRoutes } from './routes/organizations.js';
 
 // Assemble the application here; endpoint behavior lives in controllers/.
 export async function buildApp(options = {}) {
@@ -32,6 +34,8 @@ export async function buildApp(options = {}) {
   const dependencies = { route, pool, guards, signToken };
   registerHealthRoutes(dependencies);
   registerAuthRoutes(dependencies);
+  registerUserRoutes(dependencies);
+  registerOrganizationRoutes(dependencies);
 
   // Mount Swagger and the error handler after all API routes.
   finish(options.logger ?? true);

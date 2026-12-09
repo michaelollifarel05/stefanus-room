@@ -1,8 +1,8 @@
 # St Stefanus
 
-Versi tahap pertama: **Node.js 24 + Express 5 + PostgreSQL 17 + Swagger UI standar**.
+Backend autentikasi dan manajemen pengguna dengan **Node.js 24 + Express 5 + PostgreSQL 17 + Swagger UI standar**.
 
-Hanya endpoint login, profil user yang sedang login, dan health check yang ditampilkan. **Schema database lengkap tetap dipertahankan**, termasuk organizations, users, rooms, bookings, audit_logs, semua foreign key, index, dan constraint. File `migrations/001_initial.sql` disalin tanpa perubahan dari project awal. Data/database project awal tidak dipindah atau diubah.
+Fitur tersedia mencakup registrasi MEMBER, login memakai email/telepon/Biduk, profil, daftar user, pembuatan akun dengan role, dan pengaktifan/nonaktif akun oleh ADMIN. Daftar organisasi tersedia untuk memilih penempatan user. Schema lengkap mencakup organizations, users, rooms, bookings, dan audit_logs. Migration `002_registration_identifiers.sql` menambahkan identitas login dan mengisi identitas email akun lama.
 
 ## Menjalankan dengan Docker
 
@@ -44,8 +44,73 @@ Password mengikuti `SEED_PASSWORD`; default demo **`DemoOnly!Stefanus2026`**. Pa
 5. Jalankan **GET /auth/me**. Server memverifikasi JWT dan mengecek kembali bahwa user masih aktif. Response menampilkan profil tanpa password hash.
 6. Coba password salah atau hapus token untuk menunjukkan response **401**. Format body/email salah menghasilkan **400**.
 7. Tampilkan `migrations/001_initial.sql` dan diagram di `docs/database.md` untuk menjelaskan desain database keseluruhan.
+8. Login sebagai ADMIN, ambil ID organisasi melalui **GET /organizations**, lalu coba endpoint **Users** untuk membuat dan mengatur status akun.
 
-Tidak ada endpoint logout server: token kedaluwarsa setelah satu jam. Tombol Logout di dialog Swagger hanya menghapus token dari Swagger. Penonaktifan user langsung menolak request berikutnya. Belum ada registrasi publik, password reset, atau refresh token pada tahap ini.
+Token kedaluwarsa setelah satu jam. Tombol Logout di dialog Swagger menghapus token dari Swagger. Penonaktifan user langsung menolak request berikutnya. Password reset dan refresh token dapat dikembangkan pada tahap selanjutnya.
+
+## Registrasi dan login user
+
+User mendaftar melalui `POST /auth/register` dengan lima field wajib berikut.
+
+```json
+{
+  "name": "Maria",
+  "email": "maria@example.com",
+  "phoneNumber": "081234567890",
+  "bidukNumber": "BD-000123",
+  "password": "PasswordSaya!2026"
+}
+```
+
+Response 201 berisi profil akun aktif dengan role MEMBER. User melanjutkan ke `POST /auth/login` menggunakan salah satu identitas yang didaftarkan dan password yang sama.
+
+```json
+{
+  "identifier": "081234567890",
+  "password": "PasswordSaya!2026"
+}
+```
+
+`identifier` juga dapat diisi `maria@example.com` atau `BD-000123`. Login menghasilkan `accessToken` JWT dengan masa berlaku satu jam. Format sebelumnya, `{"email":"admin@ststefanus.test","password":"..."}`, tetap didukung. Kirim salah satu dari `identifier` atau `email` pada setiap request login.
+
+Nomor lokal Indonesia dengan awalan `0`/`62` dinormalisasi ke `+62`. Nomor internasional dapat memakai awalan `+` atau `00`. Spasi, tanda kurung, titik, dan tanda hubung pada nomor telepon diabaikan. Nomor Biduk dicatat sebagai string agar nol di awal tetap tersimpan; pencocokan login mengabaikan huruf besar/kecil. Identitas login yang setelah normalisasi sudah dimiliki akun lain ditolak dengan 409, termasuk bentrok telepon dengan Biduk yang menyerupai nomor telepon.
+
+Registrasi membuat akun langsung aktif sebagai MEMBER dengan organisasi belum ditentukan. Field `role`, `active`, dan `organizationId` tidak diterima pada registrasi publik. Nomor Biduk berasal dari input user. API saat ini tidak melakukan pencocokan dengan sistem Biduk eksternal atau verifikasi OTP/email.
+
+Akun lama tetap dapat memakai email/password. Kolom `phone_number` dan `biduk_number` akun lama bernilai null sampai diisi melalui pengembangan pengelolaan identitas berikutnya. ADMIN dapat menyertakan `phoneNumber` dan `bidukNumber` saat membuat akun melalui `POST /users`; kedua field bersifat opsional pada endpoint ADMIN.
+
+Jalankan `pnpm db:migrate` sebelum memulai aplikasi lokal setelah update. Docker Compose menerapkan migration melalui service `migrate` saat `docker compose up -d --build --wait` dijalankan. Migration awal tetap tersedia bersama migration tambahan. Endpoint registrasi dibatasi 20 request/menit/IP; login 10 request/menit/IP.
+
+## Manajemen akun dan user
+
+| Endpoint | Fungsi | Akses |
+| --- | --- | --- |
+| `POST /auth/register` | Daftar akun MEMBER dengan nama, email, telepon, Biduk, password | Publik |
+| `POST /auth/login` | Login memakai salah satu identitas dan password | Publik |
+| `GET /auth/me` | Profil akun yang sedang login | Semua user aktif |
+| `GET /users?limit=50&offset=0` | Daftar user, maksimal 100 per halaman | ADMIN |
+| `POST /users` | Buat akun dengan role ADMIN, SECRETARIAT, atau MEMBER | ADMIN |
+| `PATCH /users/{id}/active` | Aktifkan/nonaktifkan akun | ADMIN |
+| `GET /organizations?limit=50&offset=0` | Ambil ID/nama organisasi untuk penempatan akun | Semua user aktif |
+
+Contoh body `POST /users` berikut menggunakan password minimal 12 karakter. `organizationId` bersifat opsional, dan dapat diisi UUID dari daftar organisasi jika dibutuhkan.
+
+```json
+{
+  "name": "Anggota Baru",
+  "email": "anggota.baru@ststefanus.test",
+  "password": "PasswordAwal!2026",
+  "role": "MEMBER"
+}
+```
+
+Server mengembalikan 201 beserta profil akun. Email disimpan lowercase dan harus unik. Password di-hash menggunakan scrypt. Response tidak menyertakan password atau hash-nya.
+
+Untuk mengubah status, kirim `{"active":false}` atau `{"active":true}` ke `PATCH /users/{id}/active`. ADMIN tidak dapat menonaktifkan dirinya sendiri. Akun nonaktif ditolak saat login maupun saat memakai token pada endpoint terproteksi. Pengaktifan kembali memungkinkan akun login kembali. Pembuatan akun dan perubahan status dicatat pada `audit_logs` dalam transaksi database yang sama.
+
+Pengelolaan akun mencakup pembuatan dan status aktif. Role ditentukan saat akun dibuat. Gunakan akun ADMIN untuk mencoba fitur Users melalui Swagger.
+
+Pemeriksaan unit dan integration tersedia melalui `pnpm test` dan `pnpm test:integration`. Jalankan `docker compose --profile test up -d --wait test-db` sebelum integration test. Integration test memakai `TEST_DATABASE_URL` dan mengosongkan tabel pada database khusus bernama akhiran `_test`.
 
 
 ## Import cURL ke Postman
